@@ -1,0 +1,279 @@
+
+name: Hesap Makinesi APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create Android Calculator
+        run: |
+          mkdir -p app/src/main/java/com/simple/calculator
+
+          cat <<'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'HesapMakinesi'
+          include ':app'
+          EOF
+
+          cat <<'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.6.1' apply false
+          }
+          EOF
+
+          cat <<'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.simple.calculator'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.simple.calculator'
+                  minSdk 23
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat <<'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Hesap Makinesi"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat <<'EOF' > app/src/main/java/com/simple/calculator/MainActivity.java
+          package com.simple.calculator;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.Color;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import java.math.BigDecimal;
+
+          public class MainActivity extends Activity {
+
+              TextView display;
+              double first = 0;
+              String operator = "";
+              boolean newInput = true;
+
+              int dp(float value) {
+                  return (int)(value * getResources().getDisplayMetrics().density);
+              }
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(dp(16), dp(20), dp(16), dp(16));
+                  root.setBackgroundColor(Color.rgb(245,245,245));
+
+                  display = new TextView(this);
+                  display.setText("0");
+                  display.setTextSize(42);
+                  display.setTextColor(Color.BLACK);
+                  display.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                  display.setPadding(dp(12), dp(20), dp(12), dp(20));
+
+                  root.addView(display, new LinearLayout.LayoutParams(
+                      -1, 0, 1.5f
+                  ));
+
+                  String[][] keys = {
+                      {"C", "DEL", "÷", "×"},
+                      {"7", "8", "9", "−"},
+                      {"4", "5", "6", "+"},
+                      {"1", "2", "3", "="},
+                      {"0", "00", ".", ""}
+                  };
+
+                  for (String[] row : keys) {
+                      LinearLayout line = new LinearLayout(this);
+                      line.setOrientation(LinearLayout.HORIZONTAL);
+
+                      for (String key : row) {
+                          Button button = new Button(this);
+                          button.setText(key);
+                          button.setTextSize(21);
+
+                          if (key.isEmpty()) {
+                              button.setVisibility(View.INVISIBLE);
+                          } else {
+                              button.setTextColor(Color.BLACK);
+                              button.setOnClickListener(v -> press(key));
+                          }
+
+                          LinearLayout.LayoutParams params =
+                              new LinearLayout.LayoutParams(
+                                  0, dp(70), 1
+                              );
+                          params.setMargins(dp(3), dp(3), dp(3), dp(3));
+                          line.addView(button, params);
+                      }
+
+                      root.addView(line);
+                  }
+
+                  setContentView(root);
+              }
+
+              void press(String key) {
+                  String value = display.getText().toString();
+
+                  if (key.equals("C")) {
+                      display.setText("0");
+                      first = 0;
+                      operator = "";
+                      newInput = true;
+                      return;
+                  }
+
+                  if (key.equals("DEL")) {
+                      if (!newInput && value.length() > 1) {
+                          display.setText(value.substring(0, value.length()-1));
+                      } else {
+                          display.setText("0");
+                          newInput = true;
+                      }
+                      return;
+                  }
+
+                  if (key.matches("[0-9]+") || key.equals(".")) {
+                      if (newInput || value.equals("Hata")) {
+                          display.setText(key.equals(".") ? "0." : key);
+                          newInput = false;
+                      } else if (key.equals(".") && value.contains(".")) {
+                          return;
+                      } else {
+                          display.setText(value + key);
+                      }
+                      return;
+                  }
+
+                  if (key.equals("=")) {
+                      if (operator.isEmpty()) return;
+
+                      double second = Double.parseDouble(value);
+                      double result = calculate(first, second, operator);
+
+                      if (Double.isNaN(result)) {
+                          display.setText("Hata");
+                      } else {
+                          display.setText(format(result));
+                      }
+
+                      operator = "";
+                      newInput = true;
+                      return;
+                  }
+
+                  if (key.equals("+") || key.equals("−")
+                      || key.equals("×") || key.equals("÷")) {
+
+                      if (!operator.isEmpty() && !newInput) {
+                          double result = calculate(
+                              first,
+                              Double.parseDouble(value),
+                              operator
+                          );
+                          display.setText(format(result));
+                          first = result;
+                      } else {
+                          first = Double.parseDouble(value);
+                      }
+
+                      operator = key;
+                      newInput = true;
+                  }
+              }
+
+              double calculate(double a, double b, String op) {
+                  switch (op) {
+                      case "+": return a + b;
+                      case "−": return a - b;
+                      case "×": return a * b;
+                      case "÷": return b == 0 ? Double.NaN : a / b;
+                      default: return b;
+                  }
+              }
+
+              String format(double number) {
+                  return BigDecimal.valueOf(number)
+                      .stripTrailingZeros().toPlainString();
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hesap-Makinesi-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
